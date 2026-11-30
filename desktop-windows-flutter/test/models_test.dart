@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hgtv_windows/models.dart';
 import 'package:hgtv_windows/widgets.dart';
@@ -46,6 +48,29 @@ void main() {
     });
     expect(info.loggedIn, isTrue);
     expect(info.credentials?['token'], 'abc');
+  });
+
+  test('AccountInfo accepts the credential JSON string exported by the bridge', () {
+    // MacAccount.user(export = true) puts AccountCredentials.toJson() (a String) in
+    // the response. This is the payload the sign-in screen persists to SecretStore;
+    // without parsing it, the session is lost on the next launch.
+    final exported = {
+      'cookie': 'sessionid=abc; token=xyz',
+      'deviceId': '2697580482416720',
+      'installId': '2697580482420816',
+      'device': {'model': 'Pixel'},
+    };
+    final info = AccountInfo.fromJson({
+      'loggedIn': true,
+      'id': '42',
+      'nickname': '红果用户',
+      'credentials': jsonEncode(exported),
+    });
+    expect(info.loggedIn, isTrue);
+    expect(info.credentials?['cookie'], 'sessionid=abc; token=xyz');
+    expect(info.credentials?['deviceId'], '2697580482416720');
+    expect(info.credentials?['installId'], '2697580482420816');
+    expect(info.credentials?['device'], isA<Map>());
   });
 
   test('HEIC covers are rewritten to the JPEG template', () {

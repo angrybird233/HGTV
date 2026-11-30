@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import 'dart:convert';
+
 /// Wire models of the loopback bridge shared with the Mac client.
 class Series {
   const Series({
@@ -151,12 +153,26 @@ class AccountInfo {
 
   factory AccountInfo.fromJson(Map<String, dynamic> json) {
     final credentials = json['credentials'];
+    // The bridge exports credentials via AccountCredentials.toJson(), which is a JSON
+    // *string* nested in the response (see MacAccount.user(export = true)). Accept both
+    // that string and a real object so the session can be persisted across restarts.
+    Map<String, dynamic>? parsed;
+    if (credentials is String && credentials.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(credentials);
+        if (decoded is Map) parsed = Map<String, dynamic>.from(decoded);
+      } catch (_) {
+        // Malformed payload: treat as signed out rather than discarding the whole response.
+      }
+    } else if (credentials is Map) {
+      parsed = Map<String, dynamic>.from(credentials);
+    }
     return AccountInfo(
       loggedIn: json['loggedIn'] as bool? ?? false,
       id: (json['id'] as String?)?.trim().isNotEmpty == true ? json['id'] as String : null,
       nickname:
           (json['nickname'] as String?)?.trim().isNotEmpty == true ? json['nickname'] as String : null,
-      credentials: credentials is Map ? Map<String, dynamic>.from(credentials) : null,
+      credentials: parsed,
     );
   }
 }
