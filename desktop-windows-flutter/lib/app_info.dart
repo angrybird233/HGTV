@@ -2,7 +2,7 @@
 
 /// Kept in sync with `pubspec.yaml` and the release script.
 abstract final class AppInfo {
-  static const version = '0.1.37';
+  static const version = '0.1.38';
   static const name = 'HGTV';
   static const product = 'HGTV Windows';
 }

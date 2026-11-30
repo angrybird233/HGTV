@@ -761,16 +761,35 @@ constructor(
             router("$site/detail?series_id=$id")
                 .optJSONObject("detail_page")
                 ?.optJSONObject("seriesDetail") ?: throw IOException("剧集详情暂不可用")
-        val raw = o.optJSONArray("vid_list") ?: throw IOException("分集暂不可用")
-        val episodes = (0 until raw.length()).map { raw.getString(it) }
-        if (
-            episodes.isEmpty() ||
-                episodes.any { !it.matches(Regex("[0-9]{1,30}")) } ||
-                episodes.distinct().size != episodes.size
-        )
-            throw IOException("分集数据异常")
+        // 2026-11-27 起网页详情只暴露 3 个混淆预览 id，保留其元数据，
+        // 完整有序的分集目录改从 App 接口拉取（web 数据完整时仍直接复用）。
+        val episodes = EpisodeDirectory.fromWeb(o)
+            ?: directoryEpisodes(id, EpisodeDirectory.expectedCount(o))
+        RequestScope.ensureActive()
         return Detail(card(o).copy(id = id), episodes)
     }
+
+    private fun directoryEpisodes(id: String, expectedCount: Int): List<String> =
+        RequestScope.withDeadline(System.nanoTime() + TimeUnit.SECONDS.toNanos(15)) {
+            val transport = http.newBuilder().connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS).callTimeout(10, TimeUnit.SECONDS).build()
+            var failure: IOException? = null
+            // 现有浏览签名即可，不需要账号登录或播放设备注册。
+            for (host in listOf("api5-normal-sinfonlinea.fqnovel.com", "api5-normal-sinfonlineb.fqnovel.com")) {
+                RequestScope.ensureActive()
+                val request = signer.sign("https://$host/reading/bookapi/directory/all_items/v/",
+                    VendorConstants.device + mapOf("book_id" to id, "need_version" to "true"))
+                try {
+                    val body = text(request.url, request, client = transport)
+                    RequestScope.ensureActive()
+                    return@withDeadline EpisodeDirectory.parse(body, expectedCount)
+                } catch (problem: IOException) {
+                    RequestScope.ensureActive()
+                    failure = problem
+                }
+            }
+            throw IOException("完整分集暂不可用，请稍后重试", failure)
+        }
 
     fun stream(
         id: String,
