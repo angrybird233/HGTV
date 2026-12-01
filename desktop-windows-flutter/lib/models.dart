@@ -63,6 +63,41 @@ class DramaDetail {
   final List<String> episodes;
 }
 
+/// 详情页的续播目标：要定位的分集下标 + 该集内的播放秒数。
+/// 从账户历史进入时传 [cloud]，优先用云端记录（即使本机记录更新）：
+/// 云端 episodeID 常与官网分集 ID 不同，匹配不上就用 episodeIndex 兜底。
+/// 云端解析不出来时退回本机 [local]，都不存在则从第 1 集开头播放。
+/// 云端进度只用于本次定位，不写入本机历史。
+({int index, double position}) resumeTarget(
+  List<String> episodes, {
+  CloudEntry? cloud,
+  WatchRecord? local,
+}) {
+  if (episodes.isEmpty) return (index: 0, position: 0);
+  if (cloud != null) {
+    var index = cloud.episodeId == null ? -1 : episodes.indexOf(cloud.episodeId!);
+    if (index < 0) {
+      final fallback = cloud.episodeIndex;
+      if (fallback != null && fallback >= 0 && fallback < episodes.length) index = fallback;
+    }
+    if (index >= 0) {
+      final completed = cloud.duration > 0 && cloud.position >= cloud.duration;
+      if (completed && index + 1 < episodes.length) {
+        return (index: index + 1, position: 0);
+      }
+      return (index: index, position: cloud.position < 0 ? 0 : cloud.position);
+    }
+    // 云端集号在当下目录里找不到，退回本机记录，不让详情停在错误的集上。
+  }
+  if (local == null) return (index: 0, position: 0);
+  final index = episodes.indexOf(local.episodeId);
+  if (index < 0) return (index: 0, position: 0);
+  if (local.completed && index + 1 < episodes.length) {
+    return (index: index + 1, position: 0);
+  }
+  return (index: index, position: local.position);
+}
+
 class PlayResult {
   const PlayResult({required this.url, required this.quality, this.tiers = const []});
   final String url;

@@ -15,6 +15,7 @@ class DetailScreen extends StatefulWidget {
     required this.session,
     required this.series,
     this.autoplay = false,
+    this.cloudEntry,
   });
 
   final AppSession session;
@@ -23,6 +24,11 @@ class DetailScreen extends StatefulWidget {
   /// 首页「继续观看」用：详情一加载完就直接进播放器，跳过再点一次。
   /// 只生效一次，从播放器返回后停在详情页。
   final bool autoplay;
+
+  /// 账户历史点进来时带上这条云端记录：优先用它定位集数与播放位置，
+  /// 即使本机记录更新、或云端 episodeID 与官网分集 ID 不同（用 episodeIndex 兜底）。
+  /// 不写入本机历史，避免把云端进度混进「继续观看」。
+  final CloudEntry? cloudEntry;
 
   @override
   State<DetailScreen> createState() => _DetailScreenState();
@@ -88,19 +94,18 @@ class _DetailScreenState extends State<DetailScreen> {
     }
   }
 
-  int _resumeIndex(DramaDetail detail) {
-    final saved = widget.session.store.recordFor(detail.series.id);
-    if (saved == null) return 0;
-    final index = detail.episodes.indexOf(saved.episodeId);
-    if (index < 0) return 0;
-    if (saved.completed && index + 1 < detail.episodes.length) return index + 1;
-    return index;
-  }
+  /// 续播目标统一交给纯函数解析，避免详情页 UI 与测试各写一套逻辑。
+  ({int index, double position}) _resumeTarget(DramaDetail detail) => resumeTarget(
+        detail.episodes,
+        cloud: widget.cloudEntry,
+        local: widget.session.store.recordFor(detail.series.id),
+      );
+
+  int _resumeIndex(DramaDetail detail) => _resumeTarget(detail).index;
 
   double _resumePosition(DramaDetail detail, int index) {
-    final saved = widget.session.store.recordFor(detail.series.id);
-    if (saved == null || saved.episodeId != detail.episodes[index] || saved.completed) return 0;
-    return saved.position;
+    final target = _resumeTarget(detail);
+    return target.index == index ? target.position : 0;
   }
 
   Future<void> _openPlayer(int index) async {
@@ -229,8 +234,11 @@ class _DetailScreenState extends State<DetailScreen> {
   Widget _overview(DramaDetail detail) {
     final scheme = Theme.of(context).colorScheme;
     final series = detail.series;
-    final saved = widget.session.store.recordFor(series.id);
-    final resumeLabel = saved == null ? '从第 1 集播放' : '继续第 ${_resumeIndex(detail) + 1} 集';
+    final hasProgress =
+        widget.cloudEntry != null || widget.session.store.recordFor(series.id) != null;
+    final resumeLabel = !hasProgress
+        ? '从第 1 集播放'
+        : '继续第 ${_resumeIndex(detail) + 1} 集';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

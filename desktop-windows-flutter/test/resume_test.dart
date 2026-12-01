@@ -10,10 +10,12 @@ WatchRecord _record(
   bool completed = false,
   double position = 0,
   double duration = 300,
+  String? episodeId,
+  int? index,
 }) => WatchRecord(
   series: Series(id: '$id', title: '第 $id 部'),
-  episodeId: '$id-1',
-  episodeIndex: id,
+  episodeId: episodeId ?? '$id-1',
+  episodeIndex: index ?? id,
   position: position,
   duration: duration,
   completed: completed,
@@ -21,6 +23,79 @@ WatchRecord _record(
 );
 
 void main() {
+  test('账户历史按云端集号定位，ID 不同也能兜底', () {
+    // 官网分集 ID 与云端 episodeID 常不一致，卡片显示了正确集数，详情也要落到同一集。
+    final target = resumeTarget(
+      ['v1', 'v2', 'v3', 'v4'],
+      cloud: CloudEntry(
+        series: Series(id: '7', title: '剧'),
+        episodeId: 'cloud-old-id',
+        episodeIndex: 2,
+        position: 45,
+        duration: 90,
+      ),
+      // 本机记录更新，也不该盖掉「明确点账户历史」这条云端记录。
+      local: _record(7, 9000, position: 12, duration: 300),
+    );
+    expect(target.index, 2);
+    expect(target.position, 45);
+  });
+
+  test('账户历史云端 ID 命中时优先按 ID 定位，忽略 episodeIndex', () {
+    final target = resumeTarget(
+      ['v1', 'v2', 'v3'],
+      cloud: CloudEntry(
+        series: Series(id: '7', title: '剧'),
+        episodeId: 'v1',
+        episodeIndex: 2, // 故意与 ID 冲突，ID 命中时以 ID 为准
+        position: 30,
+        duration: 90,
+      ),
+    );
+    expect(target.index, 0);
+    expect(target.position, 30);
+  });
+
+  test('账户历史显示看完时指向下一集，且不带入旧进度', () {
+    final target = resumeTarget(
+      ['v1', 'v2', 'v3'],
+      cloud: CloudEntry(
+        series: Series(id: '7', title: '剧'),
+        episodeId: 'v2',
+        episodeIndex: 1,
+        position: 90,
+        duration: 90,
+      ),
+    );
+    expect(target.index, 2);
+    expect(target.position, 0);
+  });
+
+  test('没有账户历史时仍用本机记录', () {
+    final target = resumeTarget(
+      ['7-1', '7-2'],
+      local: _record(7, 100, episodeId: '7-2', index: 1, position: 65),
+    );
+    expect(target.index, 1);
+    expect(target.position, 65);
+  });
+
+  test('云端集号越界时退回本机记录，而不是停在第 1 集', () {
+    final target = resumeTarget(
+      ['7-1', '7-2'],
+      cloud: CloudEntry(
+        series: Series(id: '7', title: '剧'),
+        episodeId: 'unknown',
+        episodeIndex: 99,
+        position: 45,
+        duration: 90,
+      ),
+      local: _record(7, 100, episodeId: '7-2', index: 1, position: 20),
+    );
+    expect(target.index, 1);
+    expect(target.position, 20);
+  });
+
   test('按更新时间取最近一条，不依赖写入顺序', () {
     final latest = latestHistory([
       _record(1, 1000, position: 65),

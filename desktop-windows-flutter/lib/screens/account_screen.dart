@@ -249,7 +249,12 @@ class _AccountScreenState extends State<AccountScreen> with SingleTickerProvider
                   subtitle: _entrySubtitle(type, entry),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => DetailScreen(session: widget.session, series: entry.series),
+                      builder: (_) => DetailScreen(
+                        session: widget.session,
+                        series: entry.series,
+                        // 只有账户历史带续播集号；详情页据此定位到云端记录的集数。
+                        cloudEntry: type == '账户历史' ? entry : null,
+                      ),
                     ),
                   ),
                 );
